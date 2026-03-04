@@ -1,0 +1,11 @@
+{{>header}}
+
+
+import { Configuration, HTTPClient } from './network/HTTPClient';
+import { ResourceInitializer } from './resources/abstract/ResourceInitializer';
+
+export class {{{clientName}}} extends ResourceInitializer {
+	constructor(config: Configuration, httpClient?: HTTPClient) {
+		super(httpClient || new HTTPClient(config));
+	}
+}

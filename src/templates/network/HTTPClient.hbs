@@ -1,0 +1,301 @@
+import { ApiError, FetchError, TimeoutError } from './Errors';
+import { Middleware } from './Middleware';
+import { RequestOptions, RequestOptionsOverrides } from './RequestOptions';
+import { retry, RetryConfiguration } from './Retry';
+import { isBlob, isFormData, isString } from './Utilities';
+
+export type HTTPHeaders = { [key: string]: string };
+export interface Configuration {
+    baseUrl: string;
+    parseError?: (response: Response) => Promise<Error>;
+    /**
+     * Provide a middleware that will run either before the request, after the request or when the request fails.
+     */
+    middleware?: Middleware;
+    /**
+     * Pass your own http agent to support proxies.
+     */
+    // https://github.com/octokit/types.ts/blob/v10.0.0/src/RequestRequestOptions.ts#L13
+    agent?: unknown;
+    /**
+     * Custom headers that will be added to every request.
+     */
+    headers?: HTTPHeaders;
+    /**
+     * Timeout in ms before aborting the request (default 10,000)
+     */
+    timeout?: number;
+    /**
+     * Retry configuration.
+     */
+    retry?: RetryConfiguration;
+
+    keepalive?: boolean;
+}
+
+export interface FetchOptions extends RequestInit {
+    url: string;
+}
+/**
+ * @private
+ * This is the base class for all generated API classes.
+ */
+export class HTTPClient {
+    private readonly middleware: Middleware;
+    private readonly parseError: (response: Response, reqOptions: RequestOptions) => Promise<Error> | Error;
+    private readonly timeout: number;
+
+    constructor(private config: Configuration) {
+        if (config.baseUrl === null || config.baseUrl === undefined) {
+            throw new Error('Must provide a base URL for the API');
+        }
+
+        if ('string' !== typeof config.baseUrl || config.baseUrl.length === 0) {
+            throw new Error('The provided base URL is invalid');
+        }
+        this.middleware = config.middleware || {};
+        this.parseError = config.parseError || this.defaultParseError;
+        this.timeout = typeof config.timeout === 'number' ? config.timeout : 10000;
+        this.config.keepalive = config.keepalive || false;
+    }
+
+    async request(req: RequestOptions, overrides: RequestOptionsOverrides = {}): Promise<any> {
+        const reqOptions: RequestOptions = { ...req, ...overrides };
+        const url = this.getUrl(reqOptions);
+        const headers = this.getHeaders(reqOptions);
+        const body = this.getRequestBody(reqOptions);
+        const response = await this.fetch(url, headers, body, reqOptions);
+
+        if (response && response.ok) {
+            if (response.status !== 204) {
+                const contentType = response.headers.get('Content-Type');
+                if (contentType) {
+                    const jsonTypes = ['application/json', 'application/problem+json'];
+                    const isJSON = jsonTypes.some(type => contentType.toLowerCase().startsWith(type));
+                    if (isJSON) {
+                        return await response.json();
+                    } else {
+                        return await response.text();
+                    }
+                }
+            }
+            return undefined;
+        }
+
+        await this.parseError(response, req);
+    }
+
+    private getUrl(req: RequestOptions): string {
+        // const encoder = config.ENCODE_PATH || encodeURI;
+        const baseUrl = req.baseUrl || this.config.baseUrl;
+
+        const url = `${baseUrl}${req.path}`;
+        if (req.query) {
+            return `${url}${this.getQueryString(req.query)}`;
+        }
+        return url;
+    }
+
+    private getQueryString(params: Record<string, any>): string {
+        const qs: string[] = [];
+
+        const append = (key: string, value: any) => {
+            qs.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+        };
+
+        const process = (key: string, value: any) => {
+            if (value !== undefined && value !== null) {
+                if (Array.isArray(value)) {
+                    value.forEach(v => {
+                        process(key, v);
+                    });
+                } else if (typeof value === 'object') {
+                    Object.entries(value).forEach(([k, v]) => {
+                        process(`${key}[${k}]`, v);
+                    });
+                } else {
+                    append(key, value);
+                }
+            }
+        };
+
+        Object.entries(params).forEach(([key, value]) => {
+            process(key, value);
+        });
+
+        if (qs.length > 0) {
+            return `?${qs.join('&')}`;
+        }
+
+        return '';
+    }
+
+    private fetch = async (
+        url: string,
+        headers: HTTPHeaders,
+        body: string | Blob | FormData | undefined,
+        reqOptions: RequestOptions
+    ) => {
+        let fetchOptions: FetchOptions = {
+            url,
+            method: reqOptions.method,
+            headers,
+            body,
+            signal: reqOptions.signal,
+            keepalive: this.config.keepalive,
+            redirect: reqOptions.redirect,
+            integrity: reqOptions.integrity,
+            credentials: reqOptions.credentials,
+            mode: reqOptions.mode,
+            referrer: reqOptions.referrer,
+            referrerPolicy: reqOptions.referrerPolicy,
+            window: reqOptions.window,
+        };
+
+        fetchOptions = await this.runPreFetchMiddleware(fetchOptions);
+
+        let response: Response | undefined = undefined;
+        let error: Error | undefined = undefined;
+        try {
+            response = await retry(() => this.fetchWithTimeout(fetchOptions), {
+                ...this.config.retry,
+            });
+        } catch (e: any) {
+            error = e;
+        }
+        if (error || !response?.ok) {
+            response = await this.runOnFetchErrorMiddleware(fetchOptions, error, response);
+            if (response === undefined) {
+                throw new FetchError(
+                    error as Error,
+                    'The request failed and the interceptors did not return an alternative response'
+                );
+            }
+        } else {
+            response = await this.runPostFetchMiddleware(fetchOptions, response);
+        }
+
+        return response as Response;
+    };
+
+    private getHeaders(req: RequestOptions): HTTPHeaders {
+        const headers = Object.assign({}, req.headers, this.config.headers);
+        Object.keys(headers).forEach(key => (headers[key] === undefined ? delete headers[key] : {}));
+
+        if (req.body) {
+            if (req.mediaType) {
+                headers['Content-Type'] = req.mediaType;
+            } else if (isBlob(req.body)) {
+                headers['Content-Type'] = req.body.type || 'application/octet-stream';
+            } else if (isString(req.body)) {
+                headers['Content-Type'] = 'text/plain';
+            } else if (!isFormData(req.body)) {
+                headers['Content-Type'] = 'application/json';
+            }
+        }
+
+        return headers;
+    }
+
+    private getRequestBody(req: RequestOptions): string | Blob | FormData | undefined {
+        if (req.body !== undefined) {
+            if (req.mediaType?.includes('/json')) {
+                return JSON.stringify(req.body);
+            } else if (isString(req.body) || isBlob(req.body) || isFormData(req.body)) {
+                return req.body;
+            } else {
+                return JSON.stringify(req.body);
+            }
+        }
+        if (req.formData !== undefined) {
+            const formData = new FormData();
+
+            const process = (key: string, value: any) => {
+                if (isString(value) || isBlob(value)) {
+                    formData.append(key, value);
+                } else {
+                    formData.append(key, JSON.stringify(value));
+                }
+            };
+
+            Object.entries(req.formData)
+                .filter(([_, value]) => value !== undefined && value !== null)
+                .forEach(([key, value]) => {
+                    if (Array.isArray(value)) {
+                        value.forEach(v => process(key, v));
+                    } else {
+                        process(key, value);
+                    }
+                });
+
+            return formData;
+        }
+        return undefined;
+    }
+
+    private async fetchWithTimeout(opts: FetchOptions) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => {
+            controller.abort();
+        }, this.timeout);
+        const { url, ...reqInit } = opts;
+        try {
+            return await fetch(url, reqInit);
+        } catch (e: any) {
+            if (e.name === 'AbortError') {
+                throw new TimeoutError();
+            }
+            throw e;
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+
+    private defaultParseError(response: Response, reqOptions: RequestOptions): Error {
+        const errorStatus = response.status ?? 'unknown';
+        const errorStatusText = response.statusText ?? 'unknown';
+
+        throw new ApiError(reqOptions, response, `ApiError: Status - ${errorStatus}; Status text - ${errorStatusText}`);
+    }
+
+    private async runPreFetchMiddleware(fetchOptions: FetchOptions): Promise<FetchOptions> {
+        let options = Object.assign({}, fetchOptions);
+        for (const middleware of this.middleware.pre  || []) {
+            options =
+                (await middleware({
+                    options,
+                })) || options;
+        }
+        return options;
+    }
+
+    private async runOnFetchErrorMiddleware(
+        fetchOptions: FetchOptions,
+        error?: Error,
+        response?: Response
+    ): Promise<Response | undefined> {
+        const options = Object.assign({}, fetchOptions);
+        let respClone = response ? response.clone() : undefined;
+        for (const middleware of this.middleware.onError  || []) {
+            respClone =
+                (await middleware({
+                    error,
+                    options,
+                    response: respClone,
+                })) || respClone;
+        }
+        return respClone;
+    }
+
+    private async runPostFetchMiddleware(fetchOptions: FetchOptions, response: Response): Promise<Response> {
+        let respClone = response.clone();
+        for (const middleware of this.middleware.post || []) {
+            respClone =
+                (await middleware({
+                    options: fetchOptions,
+                    response: respClone,
+                })) || respClone;
+        }
+        return respClone;
+    }
+}

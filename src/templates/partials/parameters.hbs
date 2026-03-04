@@ -1,0 +1,96 @@
+
+{{#if parametersPath}}
+	{{#each parametersPath}}
+		{{{name}}}{{>isRequired}}: {{>type}}{{#if default}} = {{{default}}}{{/if}},
+	{{/each}}
+{{/if}}
+{{#if parametersBody}}
+	{{#with parametersBody}}
+		{{{name}}}{{>isRequired}}: {{>type}}{{#if default}} = {{{default}}}{{/if}},
+	{{/with}}
+{{/if}}
+{{#if parametersQuery}}
+		{
+		{{#each parametersQuery}}
+			{{{name}}}{{#if default}} = {{{default}}}{{/if}},
+		{{/each}}
+		}: {
+		{{#each parametersQuery}}
+			{{#ifdef description deprecated}}
+				/**
+				{{#if description}}
+					* {{{escapeComment description}}}
+				{{/if}}
+				{{#if deprecated}}
+					* @deprecated
+				{{/if}}
+				*/
+			{{/ifdef}}
+			{{{name}}}{{#unless isRequired}}?{{/unless}}: {{>type}},
+		{{/each}}
+		} {{{hasRequired parametersQuery}}},
+{{/if}}
+{{#if parametersForm}}
+	{
+	{{#each parametersForm}}
+		{{{name}}}{{#if default}} = {{{default}}}{{/if}},
+	{{/each}}
+	}: {
+	{{#each parametersForm}}
+		{{#ifdef description deprecated}}
+			/**
+			{{#if description}}
+				* {{{escapeComment description}}}
+			{{/if}}
+			{{#if deprecated}}
+				* @deprecated
+			{{/if}}
+			*/
+		{{/ifdef}}
+		{{{name}}}{{>isRequired}}: {{>type}},
+	{{/each}}
+	},
+{{/if}}
+{{#if parametersHeader}}
+	{
+	{{#each parametersHeader}}
+		{{{name}}}{{#if default}} = {{{default}}}{{/if}},
+	{{/each}}
+	}: {
+	{{#each parametersHeader}}
+		{{#ifdef description deprecated}}
+			/**
+			{{#if description}}
+				* {{{escapeComment description}}}
+			{{/if}}
+			{{#if deprecated}}
+				* @deprecated
+			{{/if}}
+			*/
+		{{/ifdef}}
+		{{{name}}}{{>isRequired}}: {{>type}},
+	{{/each}}
+	},
+{{/if}}
+{{#if parametersCookie}}
+	{
+	{{#each parametersCookie}}
+		{{{name}}}{{#if default}} = {{{default}}}{{/if}},
+	{{/each}}
+	}: {
+	{{#each parametersCookie}}
+		{{#ifdef description deprecated}}
+			/**
+			{{#if description}}
+				* {{{escapeComment description}}}
+			{{/if}}
+			{{#if deprecated}}
+				* @deprecated
+			{{/if}}
+			*/
+		{{/ifdef}}
+		{{{name}}}{{>isRequired}}: {{>type}},
+	{{/each}}
+	},
+{{/if}}
+reqOption?: RequestOptionsOverrides

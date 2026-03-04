@@ -1,0 +1,105 @@
+const MAX_REQUEST_RETRY_JITTER = 250;
+const MAX_REQUEST_RETRY_DELAY = 10000;
+const DEFAULT_NUMBER_RETRIES = 3;
+const MAX_NUMBER_RETRIES = 10;
+const BASE_DELAY = 500;
+
+export interface RetryConfiguration {
+    enabled?: boolean;
+    maxRetries?: number;
+    retryWhen?: number[];
+}
+
+interface DefaultRetryConfiguration {
+    enabled: boolean;
+    maxRetries: number;
+    retryWhen: number[];
+}
+/**
+ * @private
+ * Function that returns a random int between a configurable min and max.
+ * @param min The min value
+ * @param max  The max value
+ * @returns {number} The random generated value
+ */
+function getRandomInt(min: number, max: number) {
+    min = Math.ceil(min);
+    max = Math.floor(max);
+    return Math.floor(Math.random() * (max - min) + min); // The maximum is exclusive and the minimum is inclusive
+}
+
+/**
+ * @private
+ * Function that returns a promise which resolves after a configurable amount of milliseconds
+ * @param delay value to be used for the delay
+ * @returns {Promise} A delayed promise
+ */
+async function delay(delay: number) {
+    return new Promise(resolve => setTimeout(resolve, delay));
+}
+
+/**
+ * Configure the retry logic for http calls.
+ * By default, this retries any request that returns a 429 3 times.
+ */
+
+/**
+ * @private
+ * Function that retries the provided action callback for a configurable amount of time, defaults to 3.
+ */
+function shouldRetry(
+    response: Response | null,
+    retryCount: number,
+    { enabled, maxRetries, retryWhen }: DefaultRetryConfiguration
+): boolean {
+    if (!enabled) {
+        return false;
+    }
+
+    if (retryCount >= maxRetries) {
+        return false;
+    }
+
+    if (!response) {
+        return true;
+    }
+    if (response.status && retryWhen.includes(response.status)) {
+        return true;
+    }
+    return false;
+}
+
+function getDelay(retryCount: number): number {
+    let wait = BASE_DELAY * Math.pow(2, retryCount - 1);
+    wait = getRandomInt(wait + 1, wait + MAX_REQUEST_RETRY_JITTER);
+    return Math.min(wait, MAX_REQUEST_RETRY_DELAY);
+}
+export function retry(fnToRetry: () => Promise<Response>, retryConfig: RetryConfiguration) {
+    const retryConfigWithDefaults: DefaultRetryConfiguration = {
+        enabled: true,
+        maxRetries: Math.min(MAX_NUMBER_RETRIES, retryConfig.maxRetries ?? DEFAULT_NUMBER_RETRIES),
+        retryWhen: [429],
+        ...retryConfig,
+    };
+
+    let retryCount = 0;
+
+    const retryWithDelay = async () => {
+        let response: Response;
+
+        response = await fnToRetry();
+
+        if (shouldRetry(response, retryCount, retryConfigWithDefaults)) {
+            retryCount++;
+
+            const sleepMs = getDelay(retryCount);
+            await delay(sleepMs);
+
+            response = await retryWithDelay();
+        }
+
+        return response;
+    };
+
+    return retryWithDelay();
+}

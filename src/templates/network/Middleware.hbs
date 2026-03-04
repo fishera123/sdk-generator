@@ -1,0 +1,22 @@
+import { FetchOptions } from './HTTPClient';
+
+export interface ResponseContext {
+    response: Response;
+    options: FetchOptions;
+}
+
+export interface ErrorContext {
+    error?: Error;
+    response?: Response;
+    options: FetchOptions;
+}
+
+export interface RequestContext {
+    options: FetchOptions;
+}
+
+export interface Middleware {
+    pre?: ((context: RequestContext) => Promise<FetchOptions | void> | FetchOptions | void)[];
+    post?: ((context: ResponseContext) => Promise<Response | void> | Response | void)[];
+    onError?: ((context: ErrorContext) => Promise<Response | void> | Response | void)[];
+}

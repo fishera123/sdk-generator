@@ -1,0 +1,37 @@
+import { RequestOptions } from './RequestOptions';
+
+export class TimeoutError extends Error {
+    override name = 'TimeoutError' as const;
+    constructor() {
+        super('The request was timed out.');
+    }
+}
+
+export class FetchError extends Error {
+    override name = 'FetchError' as const;
+    constructor(
+        public cause: Error,
+        msg?: string
+    ) {
+        super(msg);
+    }
+}
+
+export class ApiError extends Error {
+    public readonly url: string;
+    public readonly status: number;
+    public readonly statusText: string;
+    public readonly body: any;
+    public readonly request: RequestOptions;
+
+    constructor(request: RequestOptions, response: Response, message: string) {
+        super(message);
+
+        this.name = 'ApiError';
+        this.url = response.url;
+        this.status = response.status;
+        this.statusText = response.statusText;
+        this.body = response.body;
+        this.request = request;
+    }
+}

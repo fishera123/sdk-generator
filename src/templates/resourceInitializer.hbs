@@ -1,0 +1,20 @@
+{{#if services}}
+{{#each services}}
+import { {{{name}}}{{{@root.postfix}}} } from '../{{{name}}}{{{@root.postfix}}}';
+{{/each}}
+{{/if}}
+import { HTTPClient } from "../../network/HTTPClient";
+
+
+export abstract class ResourceInitializer {
+	{{#each services}}
+	public readonly {{{camelCase name}}}: {{{name}}}{{{@root.postfix}}};
+	{{/each}}
+
+	protected constructor(httpClient: HTTPClient) {
+	{{#each services}}
+		this.{{{camelCase name}}} = new {{{name}}}{{{@root.postfix}}}(httpClient);
+	{{/each}}
+	}
+}
+

@@ -1,0 +1,43 @@
+import { RequestInit } from 'undici-types/fetch';
+
+import { Middleware } from './Middleware';
+import { RetryConfiguration } from './Retry';
+
+// readonly cookies?: Record<string, any>;
+
+export type HTTPMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS' | 'HEAD';
+export type HTTPQuery = {
+    [key: string]:
+        | string
+        | number
+        | null
+        | boolean
+        | undefined
+        | Array<string | number | null | boolean | undefined>
+        | HTTPQuery;
+};
+export type HTTPBody = any | URLSearchParams;
+export type HTTPHeaders = { [key: string]: string };
+
+export interface RequestOptions extends RequestInit {
+    path: string;
+    method: HTTPMethod;
+    baseUrl?: string;
+    headers?: HTTPHeaders;
+    query?: HTTPQuery;
+    body?: HTTPBody;
+    formData?: FormData | Record<string, any>;;
+    mediaType?: string;
+    responseHeader?: string;
+    errors?: Record<number, string>;
+    signal?: AbortSignal;
+    middleware?: Middleware[];
+    retry?: RetryConfiguration;
+    timeout?: number;
+    keepalive?: boolean;
+}
+
+export type RequestOptionsOverrides = Pick<
+    RequestOptions,
+    'baseUrl' | 'headers' | 'signal' | 'timeout' | 'retry' | 'middleware' | 'keepalive'
+>;
